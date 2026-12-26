@@ -8,8 +8,9 @@
 #   AWS CLIENT VPN
 #     Endpoint          available, Entra SAML sign-in, split tunnel, the
 #                       VPC resolver as DNS server, route to the VPC
-#     Auth rules        engineers -> the VPC; contractors -> the app
-#                       subnet and the resolver, by Entra group object ID
+#     Auth rules        engineers -> the VPC, plus the app subnet and the
+#                       resolver (the most specific rule wins); contractors
+#                       -> the app subnet and the resolver, by group ID
 #     SAML provider     IAM's copy of the Entra app's metadata
 #     SAML engineer     the sign-in the AWS VPN Client starts, done for
 #     SAML contractor   real: a signed assertion for Client VPN whose
@@ -161,10 +162,10 @@ rules=$(aws ec2 describe-client-vpn-authorization-rules \
   --output json | jq -c 'sort')
 want=$(jq -nc --arg e "${eng_gid}" --arg c "${con_gid}" --arg v "${vpc_cidr}" \
   --arg a "${app_cidr}" --arg r "${resolver}/32" \
-  '[[$e, $v], [$c, $a], [$c, $r]] | sort')
+  '[[$e, $v], [$e, $a], [$e, $r], [$c, $a], [$c, $r]] | sort')
 ok=no
 [[ "${rules}" == "${want}" ]] && ok=yes
-result "Auth rules" "engineers ${vpc_cidr}; contractors ${app_cidr} + DNS" "${ok}"
+result "Auth rules" "engineers VPC + app + DNS; contractors app + DNS" "${ok}"
 
 meta=$(aws iam get-saml-provider --saml-provider-arn "${saml_arn}" \
   --query SAMLMetadataDocument --output text)
@@ -185,12 +186,14 @@ saml_check() {
   if [[ "$(jq -r .result <<<"${run}")" == "assertion" \
      && "$(jq -r .status <<<"${run}")" == "Success" \
      && "$(jq -r .signed <<<"${run}")" == "true" \
+     && "$(jq -r .response_signed <<<"${run}")" == "true" \
+     && "$(jq -r .recipient <<<"${run}")" == "http://127.0.0.1:35001" \
      && "$(jq -r .audience <<<"${run}")" == "urn:amazon:webservices:clientvpn" \
      && "$(jq -r --arg g "${gid}" '.member_of | index($g) != null' <<<"${run}")" == "true" ]]; then
     ok=yes
-    result "SAML ${user}" "signed, memberOf = ${gid:0:8}... ($(jq -r '.member_of|length' <<<"${run}") group)" "${ok}"
+    result "SAML ${user}" "response + assertion signed; memberOf ${gid:0:8}..." "${ok}"
   else
-    result "SAML ${user}" "$(jq -r '.detail // ("status " + (.status // "?") + ", memberOf " + ((.member_of // []) | join(",")))' <<<"${run}")" "${ok}"
+    result "SAML ${user}" "$(jq -r '.detail // ("status " + (.status // "?") + ", response signed " + (.response_signed | tostring) + ", memberOf " + ((.member_of // []) | join(",")))' <<<"${run}")" "${ok}"
   fi
 }
 saml_check engineer "${eng_gid}"

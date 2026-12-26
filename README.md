@@ -60,10 +60,20 @@ Everything is one Terraform root, `01-lab`:
 - `entra.tf`: the lab users and groups, the **Client VPN SAML app**
   (entity ID `urn:amazon:webservices:clientvpn`, reply URL
   `http://127.0.0.1:35001`, a claims mapping policy that puts the user's
-  group IDs in `memberOf`), and the app Cloudflare's Entra login uses.
+  group IDs in `memberOf`, and a token issuance policy that signs the
+  whole SAML response), and the app Cloudflare's Entra login uses.
+
+  Entra signs only the assertion by default. Client VPN wants the
+  response signed too: without it the AWS VPN Client signs in at Entra,
+  shows "Authentication successful", and then fails with "The provided
+  credentials are incorrect".
 - `clientvpn.tf`: the server certificate, the IAM SAML provider made from
-  the Entra app's metadata, the endpoint (split tunnel, DNS 10.60.0.2)
-  and three authorization rules by group.
+  the Entra app's metadata, the endpoint (split tunnel, DNS 10.60.0.2,
+  connection log `/cvw/clientvpn` in CloudWatch) and five authorization
+  rules by group. The endpoint applies only the most specific rule that
+  matches a destination, so the contractors' rules for the app subnet and
+  the resolver would hide the engineers' VPC-wide rule there: engineers get
+  those two ranges as well.
 - `tunnel.tf`: the tunnel, its private route to the VPC and the
   connector (cloudflared in Docker; its token in SSM Parameter Store).
 - `warp.tf`: Cloudflare's built-in Entra ID login, the device enrollment
@@ -107,7 +117,7 @@ Client VPN user types. The impact stays lab-scoped:
 - AWS credentials (us-east-1).
 - An Entra ID tenant and a service principal in `ARM_CLIENT_ID`,
   `ARM_CLIENT_SECRET`, `ARM_TENANT_ID` that may create users, groups, app
-  registrations and claims mapping policies.
+  registrations, and claims mapping and token issuance policies.
 - A Cloudflare account with **Zero Trust** set up (a team name; the Free
   plan is enough) and any active zone in it (`CF_ZONE` in `lab.env`; the
   lab adds no records to it).
@@ -163,10 +173,10 @@ It ends with `validate.sh`:
 1  Nothing public    4 instances, 0 with a public IP                      PASS
 2  lab.internal      app.lab.internal = 10.60.2.10, page loads in VPC     PASS
 3  Endpoint          available, SAML, split, DNS 10.60.0.2, route 10.60.0 PASS
-4  Auth rules        engineers 10.60.0.0/16; contractors 10.60.2.0/24 + D PASS
+4  Auth rules        engineers VPC + app + DNS; contractors app + DNS     PASS
 5  SAML provider     Entra tenant metadata with signing certificate       PASS
-6  SAML engineer     signed, memberOf = c564d1d9... (1 group)             PASS
-7  SAML contractor   signed, memberOf = 9b15bafb... (1 group)             PASS
+6  SAML engineer     response + assertion signed; memberOf c564d1d9...    PASS
+7  SAML contractor   response + assertion signed; memberOf 9b15bafb...    PASS
 8  Tunnel            healthy, private route 10.60.0.0/16                  PASS
 9  Enrollment        Entra login only; engineers or contractors           PASS
 10 Device profile    lab groups; include 10.60.0.0/16; lab.internal -> 10 PASS
@@ -184,14 +194,19 @@ NOTE: All 19 checks passed.
 ```
 
 Client VPN is checked up to the SAML assertion: `signin.py` sends Entra
-the same request the AWS VPN Client sends and reads the signed assertion
-it posts back to `127.0.0.1:35001`. Connecting end to end needs the AWS
+the same request the AWS VPN Client sends and reads the response it
+posts back to `127.0.0.1:35001`: both the response and the assertion
+signed, the right recipient, audience and `memberOf`. Connecting end to end needs the AWS
 VPN Client itself (it hands the assertion to a patched OpenVPN), so that
 part is done from a laptop.
 
 ## Try it from a laptop
 
 Use one client at a time: both route 10.60.0.0/16.
+
+A browser that is already signed in to Entra (or to the team's Access
+domain) signs the next user in silently, without asking. To switch users,
+sign out of both first, or use a private window.
 
 **AWS Client VPN**
 1. In the AWS VPN Client: File > Manage Profiles > Add Profile, and pick

@@ -299,6 +299,10 @@ def parse_assertion(saml_response_b64):
     if assertion is None:
         return {**out, "signed": False, "member_of": []}
     name_id = assertion.find("saml:Subject/saml:NameID", NS)
+    confirm = assertion.find(
+        "saml:Subject/saml:SubjectConfirmation/saml:SubjectConfirmationData",
+        NS)
+    conditions = assertion.find("saml:Conditions", NS)
     audience = assertion.find(
         "saml:Conditions/saml:AudienceRestriction/saml:Audience", NS)
     attrs = {}
@@ -311,6 +315,12 @@ def parse_assertion(saml_response_b64):
         "name_id": name_id.text if name_id is not None else "",
         "audience": audience.text if audience is not None else "",
         "member_of": attrs.get("memberOf", []),
+        "destination": root.get("Destination", ""),
+        "recipient": confirm.get("Recipient", "") if confirm is not None
+        else "",
+        "lifetime": [conditions.get("NotBefore", ""),
+                     conditions.get("NotOnOrAfter", "")]
+        if conditions is not None else [],
         "attributes": sorted(attrs),
     }
 

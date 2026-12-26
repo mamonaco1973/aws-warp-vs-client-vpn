@@ -219,6 +219,8 @@ leftovers() {
   done
   c=$(graph_count "policies/claimsMappingPolicies?\$filter=displayName%20eq%20'cvw-clientvpn%20memberOf'")
   [[ "${c}" == "0" ]] || echo "Entra claims mapping policy cvw-clientvpn memberOf"
+  c=$(graph_count "policies/tokenIssuancePolicies?\$filter=displayName%20eq%20'cvw-clientvpn%20sign%20response'")
+  [[ "${c}" == "0" ]] || echo "Entra token issuance policy cvw-clientvpn sign response"
 
   # Cloudflare
   cf_get "cfd_tunnel?is_deleted=false&name=cvw" \

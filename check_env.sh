@@ -182,6 +182,8 @@ if [[ -z "$(terraform -chdir=01-lab state list 2>/dev/null || true)" ]]; then
   # An identifier URI is unique in a tenant: only one Client VPN SAML app.
   [[ "$(graph_count "applications?\$filter=identifierUris/any(x:x%20eq%20'urn:amazon:webservices:clientvpn')")" == "0" ]] \
     || foreign+=$'\n'"Entra app with identifier urn:amazon:webservices:clientvpn"
+  [[ "$(graph_count "policies/tokenIssuancePolicies?\$filter=displayName%20eq%20'cvw-clientvpn%20sign%20response'")" == "0" ]] \
+    || foreign+=$'\n'"Entra token issuance policy cvw-clientvpn sign response"
   aws iam list-saml-providers --query "SAMLProviderList[].Arn" --output text \
     | tr '\t' '\n' | grep -q ':saml-provider/cvw-entra$' \
     && foreign+=$'\n'"IAM SAML provider cvw-entra"

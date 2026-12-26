@@ -192,6 +192,56 @@ resource "azuread_service_principal_claims_mapping_policy_assignment" "clientvpn
   claims_mapping_policy_id = azuread_claims_mapping_policy.clientvpn.id
 }
 
+# Sign the SAML Response as well as the assertion inside it. Entra signs only
+# the assertion by default, and Client VPN then rejects the sign-in with
+# "The provided credentials are incorrect". The azuread provider has no
+# resource for token issuance policies, so Graph is called through az rest.
+resource "terraform_data" "clientvpn_sign_response" {
+  input = {
+    sp   = azuread_service_principal.clientvpn.object_id
+    name = "cvw-clientvpn sign response"
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      url=https://graph.microsoft.com/v1.0/policies/tokenIssuancePolicies
+      body=$(jq -nc --arg n '${self.input.name}' '{displayName: $n,
+        definition: [({TokenIssuancePolicy: {Version: 1,
+          SigningAlgorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+          TokenResponseSigningPolicy: "ResponseAndToken",
+          SamlTokenVersion: "2.0"}} | tostring)]}')
+      id=$(az rest --method get --url "$url" \
+        --query "value[?displayName=='${self.input.name}'].id | [0]" -o tsv)
+      [ -n "$id" ] || id=$(az rest --method post --url "$url" \
+        --headers Content-Type=application/json --body "$body" \
+        --query id -o tsv)
+      # A new policy can take a moment before it can be assigned.
+      for i in $(seq 1 30); do
+        az rest --method post \
+          --url 'https://graph.microsoft.com/v1.0/servicePrincipals/${self.input.sp}/tokenIssuancePolicies/$ref' \
+          --headers Content-Type=application/json \
+          --body "{\"@odata.id\": \"$url/$id\"}" && exit 0
+        sleep 10
+      done
+      exit 1
+    EOT
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = <<-EOT
+      url=https://graph.microsoft.com/v1.0/policies/tokenIssuancePolicies
+      for id in $(az rest --method get --url "$url" \
+        --query "value[?displayName=='${self.input.name}'].id" -o tsv); do
+        az rest --method delete \
+          --url "https://graph.microsoft.com/v1.0/servicePrincipals/${self.input.sp}/tokenIssuancePolicies/$id/\$ref" || true
+        az rest --method delete --url "$url/$id"
+      done
+    EOT
+  }
+}
+
 # Default access (the all-zero role): the app defines no roles of its own.
 resource "azuread_app_role_assignment" "clientvpn" {
   for_each = local.lab_users

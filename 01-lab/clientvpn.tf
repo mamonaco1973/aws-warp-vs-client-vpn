@@ -102,6 +102,16 @@ resource "aws_iam_saml_provider" "entra" {
 # The endpoint
 # ------------------------------------------------------------------------------
 
+resource "aws_cloudwatch_log_group" "clientvpn" {
+  name              = "/cvw/clientvpn"
+  retention_in_days = 1
+}
+
+resource "aws_cloudwatch_log_stream" "clientvpn" {
+  name           = "connections"
+  log_group_name = aws_cloudwatch_log_group.clientvpn.name
+}
+
 resource "aws_ec2_client_vpn_endpoint" "lab" {
   description            = local.lab
   server_certificate_arn = aws_acm_certificate.server.arn
@@ -118,8 +128,12 @@ resource "aws_ec2_client_vpn_endpoint" "lab" {
     saml_provider_arn = aws_iam_saml_provider.entra.arn
   }
 
+  # Each connect attempt and its result (for example a rejected SAML
+  # assertion) goes to CloudWatch.
   connection_log_options {
-    enabled = false
+    enabled               = true
+    cloudwatch_log_group  = aws_cloudwatch_log_group.clientvpn.name
+    cloudwatch_log_stream = aws_cloudwatch_log_stream.clientvpn.name
   }
 
   tags = { Name = "cvw-clientvpn" }
@@ -137,6 +151,11 @@ resource "aws_ec2_client_vpn_network_association" "servers" {
 # ------------------------------------------------------------------------------
 # A rule lets a group use a destination; with no rule for it, a connected
 # client's packets to that range are dropped at the endpoint.
+#
+# The endpoint uses only the MOST SPECIFIC rule that matches a destination.
+# The contractors' rules for the app subnet (/24) and the resolver (/32)
+# therefore hide the engineers' /16 for those addresses, so engineers need
+# their own rules for both as well.
 # ------------------------------------------------------------------------------
 
 locals {
@@ -145,6 +164,16 @@ locals {
       group = "engineer"
       cidr  = var.vpc_cidr
       what  = "engineers: the whole VPC"
+    }
+    engineers-app = {
+      group = "engineer"
+      cidr  = local.app_cidr
+      what  = "engineers: the app subnet (the /24 rule wins over the /16)"
+    }
+    engineers-dns = {
+      group = "engineer"
+      cidr  = "${local.resolver_ip}/32"
+      what  = "engineers: the VPC resolver (the /32 rule wins over the /16)"
     }
     contractors-app = {
       group = "contractor"
