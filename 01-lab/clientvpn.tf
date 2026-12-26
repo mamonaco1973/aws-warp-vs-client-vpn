@@ -94,7 +94,7 @@ resource "aws_iam_saml_provider" "entra" {
 
   lifecycle {
     ignore_changes       = [saml_metadata_document]
-    replace_triggered_by = [azuread_service_principal_token_signing_certificate.clientvpn]
+    replace_triggered_by = [terraform_data.clientvpn_metadata_ready]
   }
 }
 

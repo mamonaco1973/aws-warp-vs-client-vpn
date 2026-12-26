@@ -150,7 +150,7 @@ export CLOUDFLARE_API_TOKEN=...   # and the ARM_* variables
 ./apply.sh
 ```
 
-The build takes about **12 minutes** (11m39s for a fresh `apply.sh`,
+The build takes about **12 minutes** (11m38s for a fresh `apply.sh`,
 validate included). The Client VPN subnet association
 takes 5 to 10 minutes on its own, and Windows takes about 5 minutes to
 register with SSM.

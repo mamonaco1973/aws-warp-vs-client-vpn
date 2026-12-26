@@ -202,11 +202,43 @@ resource "azuread_app_role_assignment" "clientvpn" {
 }
 
 # The federation metadata: entity ID, sign-in URL and signing certificate.
-# Read after the certificate exists; it then goes to IAM as-is.
-data "http" "clientvpn_metadata" {
-  url = "https://login.microsoftonline.com/${local.tenant_id}/federationmetadata/2007-06/federationmetadata.xml?appid=${azuread_application.clientvpn.client_id}"
+# It then goes to IAM as-is.
+#
+# For a few seconds to minutes after the certificate is made, Entra still
+# serves the app's metadata WITHOUT it, and Client VPN rejects that ("No
+# valid signing certificates"). So the download waits until the
+# certificate is in it, and the postcondition stops the build if not.
+locals {
+  clientvpn_metadata_url = "https://login.microsoftonline.com/${local.tenant_id}/federationmetadata/2007-06/federationmetadata.xml?appid=${azuread_application.clientvpn.client_id}"
+}
 
-  depends_on = [azuread_service_principal_token_signing_certificate.clientvpn]
+resource "terraform_data" "clientvpn_metadata_ready" {
+  triggers_replace = [azuread_service_principal_token_signing_certificate.clientvpn.thumbprint]
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      for i in $(seq 1 60); do
+        curl -s --max-time 20 '${local.clientvpn_metadata_url}' \
+          | grep -q '<X509Certificate>' && exit 0
+        sleep 10
+      done
+      echo "Entra never published the signing certificate" >&2
+      exit 1
+    EOT
+  }
+}
+
+data "http" "clientvpn_metadata" {
+  url = local.clientvpn_metadata_url
+
+  depends_on = [terraform_data.clientvpn_metadata_ready]
+
+  lifecycle {
+    postcondition {
+      condition     = strcontains(self.response_body, "<X509Certificate>")
+      error_message = "Entra's metadata for cvw-clientvpn has no signing certificate yet."
+    }
+  }
 }
 
 # ==============================================================================
