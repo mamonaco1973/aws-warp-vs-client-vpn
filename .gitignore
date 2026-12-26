@@ -1,0 +1,24 @@
+.terraform
+*.tfstate
+*.tfstate.backup
+*.terraform.lock.hcl
+*.terraform.*
+*.pem
+
+# Timestamped backups from terraform state mv/rm (contain secrets)
+*.tfstate.*
+
+__pycache__/
+*.pyc
+
+# The lab users' authenticator secrets (signin.py). Never commit them.
+keys/
+
+# Playwright and its headless Chromium, made by apply.sh.
+.venv/
+
+# Saved account settings that destroy.sh restores (warp_settings.sh).
+.state/
+
+# The Client VPN profile (no secrets in it, but rebuilt by every apply).
+*.ovpn
