@@ -24,29 +24,12 @@ What each lab user gets, either way:
 
 ## What it builds
 
-```
-                 laptop (one of the two at a time)
-     AWS VPN Client                          Cloudflare WARP
-        | OpenVPN UDP 443                       | WARP to Cloudflare
-        | SAML sign-in at Entra                 | Gateway network policies
-        v                                       v   (by Entra group)
-  +-----------------+                     +------------------+
-  | Client VPN      |                     | Cloudflare       |
-  | endpoint        |                     | tunnel "cvw"     |
-  | auth rules by   |                     | route            |
-  | Entra group     |                     | 10.60.0.0/16     |
-  +--------|--------+                     +--------^---------+
-           |                                       | cloudflared dials out
-  +--------|------- VPC 10.60.0.0/16, no public IPs ---|-----------------+
-  |        v                                           |                 |
-  |  servers 10.60.1.0/24:  endpoint ENI    connector 10.60.1.10         |
-  |                         linux 10.60.1.20 (SSH)                       |
-  |                         windows 10.60.1.30 (RDP)                     |
-  |  app 10.60.2.0/24:      app 10.60.2.10 (NGINX)                       |
-  |  Route 53 private zone lab.internal, VPC resolver 10.60.0.2          |
-  |  NAT gateway: the way out only                                       |
-  +----------------------------------------------------------------------+
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="architecture-dark.svg">
+  <img alt="One laptop reaches the same private VPC two ways, one at a time. With the AWS VPN Client it connects over OpenVPN, UDP 443, to the Client VPN endpoint, after a SAML sign-in at Microsoft Entra ID whose memberOf claim carries the user's group; the endpoint's authorization rules by group decide which ranges the user may reach, and traffic enters the VPC from the endpoint's network card in the servers subnet. With Cloudflare WARP, the laptop enrolls through an Entra sign-in, Gateway network policies by Entra group decide what it may reach, and traffic follows the tunnel's private route down to the cloudflared connector, which dialed out through the NAT gateway. Inside the VPC both reach a Linux server over SSH, a Windows server over RDP, an NGINX web app and the Route 53 resolver for lab.internal. Engineers reach all four; contractors only the web app and DNS. Nothing in the VPC has a public IP." src="architecture-light.svg">
+</picture>
+
+Regenerate the diagrams with `python make_diagram.py`.
 
 Everything is one Terraform root, `01-lab`:
 
